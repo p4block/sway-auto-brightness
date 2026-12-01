@@ -10,6 +10,52 @@ use std::time::{Duration, Instant};
 
 const FADE_DURATION: Duration = Duration::from_millis(750);
 const FADE_INTERVAL: Duration = Duration::from_millis(25);
+const DEFAULT_FRAMEWORK_TOOL: &str = "/usr/bin/framework_tool";
+
+struct PowerLed {
+    tool: String,
+    last_level: Option<&'static str>,
+}
+
+impl PowerLed {
+    fn supported() -> bool {
+        fs::read_to_string("/sys/class/dmi/id/sys_vendor")
+            .is_ok_and(|vendor| vendor.trim() == "Framework")
+            && fs::read_to_string("/sys/class/dmi/id/product_name")
+                .is_ok_and(|product| product.trim() == "Laptop 13 (AMD Ryzen 7040Series)")
+    }
+
+    fn set_for_target(&mut self, percent: u8) -> io::Result<()> {
+        // The AMD 7040 EC advertises a sysfs LED range of 0–100 but treats
+        // every nonzero write as on. The dedicated EC command selects the
+        // firmware's three levels while leaving the chromeos-auto trigger in charge.
+        let level = match percent {
+            0..=35 => "low",
+            36..=70 => "medium",
+            _ => "high",
+        };
+        if self.last_level == Some(level) {
+            return Ok(());
+        }
+        let status = Command::new("sudo")
+            .args([
+                "-n",
+                "--",
+                &self.tool,
+                "--driver",
+                "cros-ec",
+                "--fp-led-level",
+                level,
+            ])
+            .stdout(Stdio::null())
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other(format!("framework_tool failed: {status}")));
+        }
+        self.last_level = Some(level);
+        Ok(())
+    }
+}
 
 fn lux_reading(line: &str) -> Option<f64> {
     let line = line.trim();
@@ -69,6 +115,7 @@ fn fade_backlight(device: &str, backlight: &Path, percent: u8) -> io::Result<boo
 fn adjust_backlight(
     device: &str,
     profile: &profiles::Profile,
+    mut power_led: Option<PowerLed>,
     readings: Receiver<f64>,
 ) -> io::Result<()> {
     let backlight = Path::new("/sys/class/backlight").join(device);
@@ -99,6 +146,10 @@ fn adjust_backlight(
         }
         if fade_backlight(device, &backlight, target)? {
             println!("{lux} lux -> {target}% backlight");
+            if let Some(Err(error)) = power_led.as_mut().map(|led| led.set_for_target(target)) {
+                eprintln!("Power-button LED disabled for this session: {error}");
+                power_led = None;
+            }
         } else {
             println!("Backlight changed during fade to {target}%; keeping the new level");
         }
@@ -111,25 +162,55 @@ fn main() -> io::Result<()> {
     let usage = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: sway-auto-brightness BACKLIGHT_DEVICE [--profile NAME]",
+            "usage: sway-auto-brightness BACKLIGHT_DEVICE [--profile NAME] \
+             [--power-led [--framework-tool ABSOLUTE_PATH]]",
         )
     };
     let device = args
         .next()
         .filter(|arg| !arg.starts_with('-'))
         .ok_or_else(usage)?;
-    let profile = match args.next().as_deref() {
-        None => &profiles::DEFAULT,
-        Some("--profile") => {
-            let name = args.next().ok_or_else(usage)?;
-            if args.next().is_some() {
-                return Err(usage());
+    let mut profile = None;
+    let mut enable_power_led = false;
+    let mut framework_tool = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--profile" if profile.is_none() => {
+                let name = args.next().ok_or_else(usage)?;
+                profile = Some(profiles::Profile::named(&name).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, format!("unknown profile: {name}"))
+                })?);
             }
-            profiles::Profile::named(&name).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, format!("unknown profile: {name}"))
-            })?
+            "--power-led" if !enable_power_led => enable_power_led = true,
+            "--framework-tool" if framework_tool.is_none() => {
+                let tool = args.next().ok_or_else(usage)?;
+                if !Path::new(&tool).is_absolute() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "--framework-tool requires an absolute path",
+                    ));
+                }
+                framework_tool = Some(tool);
+            }
+            _ => return Err(usage()),
         }
-        Some(_) => return Err(usage()),
+    }
+    if framework_tool.is_some() && !enable_power_led {
+        return Err(usage());
+    }
+    let power_led = if enable_power_led {
+        if !PowerLed::supported() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "--power-led is only supported on the Framework Laptop 13 AMD Ryzen 7040",
+            ));
+        }
+        Some(PowerLed {
+            tool: framework_tool.unwrap_or_else(|| DEFAULT_FRAMEWORK_TOOL.to_owned()),
+            last_level: None,
+        })
+    } else {
+        None
     };
     let mut sensor = Command::new("stdbuf")
         .args(["-oL", "monitor-sensor", "--light"])
@@ -147,7 +228,7 @@ fn main() -> io::Result<()> {
         }
     });
 
-    let result = adjust_backlight(&device, profile, readings);
+    let result = adjust_backlight(&device, profile.unwrap_or(&profiles::DEFAULT), power_led, readings);
     let _ = sensor.kill();
     sensor.wait()?;
     result

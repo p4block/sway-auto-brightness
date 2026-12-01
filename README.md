@@ -47,6 +47,35 @@ with a unique name and coefficients for the lux-to-brightness curve.
 Add a test with representative measured lux levels and select the new
 profile with `--profile NAME`.
 
+## Optional AMD 7040 power-button LED
+
+On the non-Pro Framework Laptop 13 AMD Ryzen 7040, the embedded controller
+advertises a sysfs brightness range of 0–100 for the white power-button
+ring. It interprets 0 as off and every nonzero value as on. The daemon can
+instead set the firmware's **low**, **medium**, or **high** level as the
+screen brightness changes, while keeping the `chromeos-auto` trigger.
+The firmware retains the selected level after the daemon exits. You can
+also change the level in BIOS.
+
+Install [Framework's `framework_tool`](https://github.com/FrameworkComputer/framework-system).
+The default path is `/usr/bin/framework_tool`. Use `--framework-tool` to
+specify a different absolute path to the installed tool. For example, on
+NixOS with `framework-tool` installed system-wide:
+
+```text
+exec sway-auto-brightness amdgpu_bl1 --profile framework-13-amd-7040 --power-led --framework-tool /run/current-system/sw/bin/framework_tool
+```
+
+Use `sudo visudo -f /etc/sudoers.d/sway-auto-brightness` to grant your login
+these three exact commands. Replace `YOUR_USERNAME` and use the same path
+as in your Sway config.
+
+```sudoers
+YOUR_USERNAME ALL=(root) NOPASSWD: /run/current-system/sw/bin/framework_tool --driver cros-ec --fp-led-level low, /run/current-system/sw/bin/framework_tool --driver cros-ec --fp-led-level medium, /run/current-system/sw/bin/framework_tool --driver cros-ec --fp-led-level high
+```
+
+If the LED command fails, the daemon keeps adjusting the screen.
+
 ## License
 
 [WTFPL v2](LICENSE).
