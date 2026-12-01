@@ -31,6 +31,22 @@ and add this line to your Sway config, using your device name.
 exec sway-auto-brightness intel_backlight
 ```
 
+## Brightness profiles
+
+The default curve is the original Framework Laptop 13 Pro calibration.
+The optional `framework-13-amd-7040` profile was measured on a non-Pro
+Framework Laptop 13 with Ryzen 7040. It targets 47% at 25 lux and
+reaches 100% around 3,000 lux.
+
+```text
+exec sway-auto-brightness amdgpu_bl1 --profile framework-13-amd-7040
+```
+
+For another laptop, add an entry in [`src/profiles.rs`](src/profiles.rs)
+with a unique name and coefficients for the lux-to-brightness curve.
+Add a test with representative measured lux levels and select the new
+profile with `--profile NAME`.
+
 ## License
 
 [WTFPL v2](LICENSE).

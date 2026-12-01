@@ -1,3 +1,5 @@
+mod profiles;
+
 use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::Path;
@@ -64,7 +66,11 @@ fn fade_backlight(device: &str, backlight: &Path, percent: u8) -> io::Result<boo
     Ok(true)
 }
 
-fn adjust_backlight(device: &str, readings: Receiver<f64>) -> io::Result<()> {
+fn adjust_backlight(
+    device: &str,
+    profile: &profiles::Profile,
+    readings: Receiver<f64>,
+) -> io::Result<()> {
     let backlight = Path::new("/sys/class/backlight").join(device);
     let mut last_target: Option<u8> = None;
     loop {
@@ -85,10 +91,10 @@ fn adjust_backlight(device: &str, readings: Receiver<f64>) -> io::Result<()> {
             }
         }
 
-        let target = (10.0 + 25.0 * (1.0 + lux / 10.0).log10()).round().min(100.0) as u8;
+        let target = profile.target(lux);
         // Keep manual adjustments until ambient light changes enough to move
         // the automatic target by at least three percentage points.
-        if last_target.is_some_and(|last| target.abs_diff(last) < 3) {
+        if last_target.is_some_and(|last| !profile.should_adjust(last, target)) {
             continue;
         }
         if fade_backlight(device, &backlight, target)? {
@@ -101,9 +107,30 @@ fn adjust_backlight(device: &str, readings: Receiver<f64>) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
-    let device = std::env::args()
-        .nth(1)
-        .ok_or_else(|| io::Error::other("missing backlight device name"))?;
+    let mut args = std::env::args().skip(1);
+    let usage = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: sway-auto-brightness BACKLIGHT_DEVICE [--profile NAME]",
+        )
+    };
+    let device = args
+        .next()
+        .filter(|arg| !arg.starts_with('-'))
+        .ok_or_else(usage)?;
+    let profile = match args.next().as_deref() {
+        None => &profiles::DEFAULT,
+        Some("--profile") => {
+            let name = args.next().ok_or_else(usage)?;
+            if args.next().is_some() {
+                return Err(usage());
+            }
+            profiles::Profile::named(&name).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, format!("unknown profile: {name}"))
+            })?
+        }
+        Some(_) => return Err(usage()),
+    };
     let mut sensor = Command::new("stdbuf")
         .args(["-oL", "monitor-sensor", "--light"])
         .stdout(Stdio::piped())
@@ -120,7 +147,7 @@ fn main() -> io::Result<()> {
         }
     });
 
-    let result = adjust_backlight(&device, readings);
+    let result = adjust_backlight(&device, profile, readings);
     let _ = sensor.kill();
     sensor.wait()?;
     result
