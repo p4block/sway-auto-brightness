@@ -1,0 +1,6 @@
+[package]
+name = "sway-auto-brightness"
+version = "0.1.0"
+edition = "2021"
+license = "WTFPL"
+description = "Ambient-light auto-brightness for laptop panels in Sway"
