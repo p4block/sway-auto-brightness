@@ -162,7 +162,7 @@ fn main() -> io::Result<()> {
     let usage = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: sway-auto-brightness BACKLIGHT_DEVICE [--profile NAME] \
+            "usage: iio-auto-brightness BACKLIGHT_DEVICE [--profile NAME] \
              [--power-led [--framework-tool ABSOLUTE_PATH]]",
         )
     };

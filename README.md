@@ -1,4 +1,4 @@
-# Sway auto-brightness
+# IIO auto-brightness
 
 Adjust your laptop panel's backlight using an IIO ambient-light sensor. The
 brightness eases toward its target over 750 ms. A manual brightness adjustment
@@ -21,14 +21,14 @@ your internal panel.
 ```sh
 brightnessctl --list --class=backlight
 cargo build --release
-./target/release/sway-auto-brightness intel_backlight
+./target/release/iio-auto-brightness intel_backlight
 ```
 
 To start it with Sway, place the binary somewhere on your session's `PATH`
 and add this line to your Sway config, using your device name.
 
 ```text
-exec sway-auto-brightness intel_backlight
+exec iio-auto-brightness intel_backlight
 ```
 
 ## Brightness profiles
@@ -39,7 +39,7 @@ Framework Laptop 13 with Ryzen 7040. It targets 47% at 25 lux and
 reaches 100% around 3,000 lux.
 
 ```text
-exec sway-auto-brightness amdgpu_bl1 --profile framework-13-amd-7040
+exec iio-auto-brightness amdgpu_bl1 --profile framework-13-amd-7040
 ```
 
 For another laptop, add an entry in [`src/profiles.rs`](src/profiles.rs)
@@ -63,10 +63,10 @@ specify a different absolute path to the installed tool. For example, on
 NixOS with `framework-tool` installed system-wide:
 
 ```text
-exec sway-auto-brightness amdgpu_bl1 --profile framework-13-amd-7040 --power-led --framework-tool /run/current-system/sw/bin/framework_tool
+exec iio-auto-brightness amdgpu_bl1 --profile framework-13-amd-7040 --power-led --framework-tool /run/current-system/sw/bin/framework_tool
 ```
 
-Use `sudo visudo -f /etc/sudoers.d/sway-auto-brightness` to grant your login
+Use `sudo visudo -f /etc/sudoers.d/iio-auto-brightness` to grant your login
 these three exact commands. Replace `YOUR_USERNAME` and use the same path
 as in your Sway config.
 
